@@ -160,10 +160,39 @@ const SurgeryScheduler = ({ patients, surgeons, cptCodes, surgeries = [], onSche
         return { availableSurgeons: available, otherSurgeons: others };
     }, [surgeons, orSchedule, formData.date]);
 
-    // Extract unique categories
+    // Extract unique categories with filtering based on surgeon specialty
     const categories = useMemo(() => {
-        return [...new Set(cptCodes.map(c => c.category))];
-    }, [cptCodes]);
+        const allCategories = [...new Set(cptCodes.map(c => c.category))];
+
+        if (selectedSurgeon && selectedSurgeon.specialty) {
+            // Normalize strings for comparison
+            const specialty = selectedSurgeon.specialty.toLowerCase();
+
+            // Find matching category
+            // Check for exact match or partial match (e.g. "Breast Oncology" matches "Breast Oncology")
+            const matchingCategories = allCategories.filter(cat => {
+                const category = cat.toLowerCase();
+                return category === specialty ||
+                    specialty.includes(category) ||
+                    category.includes(specialty);
+            });
+
+            if (matchingCategories.length > 0) {
+                return matchingCategories;
+            }
+        }
+
+        return allCategories;
+    }, [cptCodes, selectedSurgeon]);
+
+    // Auto-select category if only one is available
+    useEffect(() => {
+        if (categories.length === 1) {
+            setSelectedCategory(categories[0]);
+        } else if (categories.length > 0 && !categories.includes(selectedCategory)) {
+            setSelectedCategory('');
+        }
+    }, [categories, selectedCategory]);
 
     // Filter CPT codes based on selected category
     const filteredCptCodes = useMemo(() => {
@@ -406,6 +435,338 @@ const SurgeryScheduler = ({ patients, surgeons, cptCodes, surgeries = [], onSche
             {showSchedule && (
                 <div className="content-card fade-in" style={{ marginBottom: '2rem', overflow: 'hidden' }}>
                     <ORBlockSchedule surgeons={surgeons} embedded={true} />
+                </div>
+            )}
+
+            {/* Schedule Form - Conditionally Rendered */}
+            {isFormOpen && (
+                <div id="surgery-form-section" className="content-card fade-in" style={{ marginBottom: '2rem' }}>
+                    <div className="card-header">
+                        <h3>{editingSurgery ? 'Edit Surgery' : 'Schedule New Surgery'}</h3>
+                        <p className="card-subtitle">
+                            {editingSurgery ? 'Update the details of the scheduled surgery.' : 'Add a new surgery to the operating room schedule.'}
+                        </p>
+                    </div>
+
+                    <form onSubmit={handleSubmit} className="surgery-form">
+                        <div className="form-row">
+                            <div className="form-group">
+                                <label>Date</label>
+                                <input
+                                    type="date"
+                                    className="form-input"
+                                    required
+                                    value={formData.date}
+                                    onChange={(e) => {
+                                        const newDate = e.target.value;
+                                        let newStartTime = formData.startTime;
+
+                                        // If doctor is already selected, check if they have a block on new date
+                                        if (formData.doctorName && newDate) {
+                                            const block = orSchedule.find(b => b.date === newDate && b.provider_name === formData.doctorName);
+                                            if (block && block.start_time) {
+                                                newStartTime = block.start_time.length === 4
+                                                    ? `${block.start_time.slice(0, 2)}:${block.start_time.slice(2)}`
+                                                    : block.start_time;
+                                            }
+                                        }
+                                        setFormData({ ...formData, date: newDate, startTime: newStartTime });
+                                    }}
+                                />
+                            </div>
+
+                            <div className="form-group">
+                                <label>Select Patient</label>
+                                <select
+                                    className="form-input"
+                                    required
+                                    value={formData.patientId}
+                                    onChange={(e) => setFormData({ ...formData, patientId: e.target.value })}
+                                >
+                                    <option value="">-- Select Patient --</option>
+                                    {patients.map(p => (
+                                        <option key={p.id} value={p.id}>{p.name} ({p.mrn})</option>
+                                    ))}
+                                </select>
+                            </div>
+                        </div>
+
+                        <div className="form-row">
+                            <div className="form-group">
+                                <label>Surgeon Name</label>
+                                <select
+                                    className="form-input"
+                                    required
+                                    value={formData.doctorName}
+                                    onChange={(e) => {
+                                        const newDoctorName = e.target.value;
+                                        let newStartTime = formData.startTime;
+
+                                        // Auto-set start time if block exists for this surgeon on selected date
+                                        if (formData.date && newDoctorName) {
+                                            const block = orSchedule.find(b => b.date === formData.date && b.provider_name === newDoctorName);
+                                            if (block && block.start_time) {
+                                                newStartTime = block.start_time.length === 4
+                                                    ? `${block.start_time.slice(0, 2)}:${block.start_time.slice(2)}`
+                                                    : block.start_time;
+                                            }
+                                        }
+                                        setFormData({ ...formData, doctorName: newDoctorName, startTime: newStartTime });
+                                    }}
+                                >
+                                    <option value="">-- Select Surgeon --</option>
+                                    {availableSurgeons.length > 0 && (
+                                        <optgroup label={`Available on ${formData.date}`}>
+                                            {availableSurgeons.map(s => (
+                                                <option key={s.id} value={s.name}>
+                                                    ✅ {s.name} - {s.specialty}
+                                                </option>
+                                            ))}
+                                        </optgroup>
+                                    )}
+                                    {otherSurgeons.length > 0 && (
+                                        <optgroup label="Other Surgeons">
+                                            {otherSurgeons.map(s => (
+                                                <option key={s.id} value={s.name}>
+                                                    {s.name} - {s.specialty}
+                                                </option>
+                                            ))}
+                                        </optgroup>
+                                    )}
+                                </select>
+                            </div>
+
+                            <div className="form-group">
+                                <label>Start Time</label>
+                                <input
+                                    type="time"
+                                    className="form-input"
+                                    required
+                                    value={formData.startTime}
+                                    onChange={(e) => setFormData({ ...formData, startTime: e.target.value })}
+                                />
+                            </div>
+                        </div>
+
+                        {/* Availability Alert */}
+                        {availabilityStatus && (
+                            <div className={`availability-alert ${availabilityStatus.available ? 'available' : 'unavailable'}`}
+                                style={{
+                                    marginBottom: '1.5rem',
+                                    padding: '0.75rem 1rem',
+                                    borderRadius: '8px',
+                                    fontSize: '0.9rem',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '0.5rem',
+                                    background: availabilityStatus.available ? '#f0fdf4' : '#fef2f2',
+                                    border: `1px solid ${availabilityStatus.available ? '#bbf7d0' : '#fecaca'}`,
+                                    color: availabilityStatus.available ? '#166534' : '#991b1b'
+                                }}>
+                                {availabilityStatus.available ? (
+                                    <>
+                                        <span style={{ fontSize: '1.2rem' }}>✅</span>
+                                        <div>
+                                            <strong>Block Available:</strong> {availabilityStatus.blocks[0].room_name} ({availabilityStatus.blocks[0].start_time.slice(0, 2)}:{availabilityStatus.blocks[0].start_time.slice(2)} - {availabilityStatus.blocks[0].end_time.slice(0, 2)}:{availabilityStatus.blocks[0].end_time.slice(2)})
+                                        </div>
+                                    </>
+                                ) : (
+                                    <>
+                                        <span style={{ fontSize: '1.2rem' }}>⚠️</span>
+                                        <div>
+                                            <strong>No Block Found:</strong> This surgeon does not have a scheduled block on this date.
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+                        )}
+
+                        <div className="form-row">
+                            <div className="form-group">
+                                <label>Duration (Minutes)</label>
+                                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                    {[30, 60, 90, 120, 180].map(mins => (
+                                        <button
+                                            key={mins}
+                                            type="button"
+                                            className={`btn-duration ${formData.durationMinutes === mins ? 'active' : ''}`}
+                                            onClick={() => setFormData({ ...formData, durationMinutes: mins })}
+                                        >
+                                            {mins}m
+                                        </button>
+                                    ))}
+                                    <input
+                                        type="number"
+                                        className="form-input"
+                                        style={{ width: '80px' }}
+                                        value={formData.durationMinutes}
+                                        onChange={(e) => setFormData({ ...formData, durationMinutes: parseInt(e.target.value) || 0 })}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="form-group">
+                                <label>Estimated OR Cost</label>
+                                <div className="cost-display">
+                                    {formatCurrency(estimatedCost)}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Cosmetic Surgery Toggle */}
+                        {isCosmeticSurgeon && (
+                            <div className="form-section" style={{ background: '#fffbeb', border: '1px solid #fcd34d', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem' }}>
+                                <h4 style={{ color: '#92400e', marginTop: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                    <span>✨</span> Cosmetic Surgery Fees
+                                </h4>
+                                <div className="form-row">
+                                    <div className="form-group">
+                                        <label>Facility Fee</label>
+                                        <div className="input-group">
+                                            <span className="input-prefix">$</span>
+                                            <input
+                                                type="number"
+                                                className="form-input"
+                                                value={formData.cosmeticFacilityFee}
+                                                onChange={(e) => setFormData({ ...formData, cosmeticFacilityFee: parseFloat(e.target.value) || 0 })}
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="form-group">
+                                        <label>Anesthesia Fee</label>
+                                        <div className="input-group">
+                                            <span className="input-prefix">$</span>
+                                            <input
+                                                type="number"
+                                                className="form-input"
+                                                value={formData.cosmeticAnesthesiaFee}
+                                                onChange={(e) => setFormData({ ...formData, cosmeticAnesthesiaFee: parseFloat(e.target.value) || 0 })}
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* CPT Codes Selection (Hidden for Cosmetic) */}
+                        {!isCosmeticSurgeon && (
+                            <div className="form-group">
+                                <label>CPT Codes</label>
+                                <div className="cpt-selector">
+                                    <div className="cpt-categories">
+                                        {categories.map(cat => (
+                                            <button
+                                                key={cat}
+                                                type="button"
+                                                className={`category-btn ${selectedCategory === cat ? 'active' : ''}`}
+                                                onClick={() => setSelectedCategory(cat === selectedCategory ? '' : cat)}
+                                            >
+                                                {cat}
+                                            </button>
+                                        ))}
+                                    </div>
+
+                                    {selectedCategory && (
+                                        <div className="cpt-selection-grid fade-in">
+                                            {filteredCptCodes.map(code => (
+                                                <div
+                                                    key={code.code}
+                                                    className={`cpt-selection-card ${formData.selectedCptCodes.includes(code.code) ? 'selected' : ''}`}
+                                                    onClick={() => handleCptToggle(code.code)}
+                                                >
+                                                    <div className="cpt-header">
+                                                        <div className="cpt-code">{code.code}</div>
+                                                        <div className="cpt-price">{formatCurrency(code.reimbursement)}</div>
+                                                    </div>
+                                                    <div className="cpt-desc" title={code.description}>{code.description}</div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    <div className="selected-cpt-tags">
+                                        {formData.selectedCptCodes.map(code => (
+                                            <span key={code} className="cpt-tag">
+                                                {code}
+                                                <button type="button" onClick={() => handleCptToggle(code)}>&times;</button>
+                                            </span>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Self-Pay Anesthesia Option */}
+                        {!isCosmeticSurgeon && (
+                            <div className="form-group" style={{ marginTop: '1rem', padding: '1rem', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', marginBottom: formData.isSelfPayAnesthesia ? '1rem' : 0 }}>
+                                    <input
+                                        type="checkbox"
+                                        checked={formData.isSelfPayAnesthesia}
+                                        onChange={(e) => {
+                                            const isChecked = e.target.checked;
+                                            setFormData({
+                                                ...formData,
+                                                isSelfPayAnesthesia: isChecked,
+                                                anesthesiaFee: isChecked ? (formData.anesthesiaFee || 500) : 0
+                                            });
+                                        }}
+                                    />
+                                    <span style={{ fontWeight: '600', color: '#475569' }}>Self-Pay Anesthesia</span>
+                                </label>
+
+                                {formData.isSelfPayAnesthesia && (
+                                    <div className="fade-in">
+                                        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                                            {selfPayRates.map(rate => (
+                                                <button
+                                                    key={rate.name}
+                                                    type="button"
+                                                    className={`btn-chip ${formData.selfPayRateName === rate.name ? 'active' : ''}`}
+                                                    onClick={() => setFormData({
+                                                        ...formData,
+                                                        selfPayRateName: rate.name,
+                                                        anesthesiaFee: rate.price
+                                                    })}
+                                                    style={{
+                                                        padding: '6px 12px',
+                                                        borderRadius: '20px',
+                                                        border: '1px solid #cbd5e1',
+                                                        background: formData.selfPayRateName === rate.name ? '#3b82f6' : 'white',
+                                                        color: formData.selfPayRateName === rate.name ? 'white' : '#64748b',
+                                                        fontSize: '0.85rem',
+                                                        cursor: 'pointer',
+                                                        transition: 'all 0.2s'
+                                                    }}
+                                                >
+                                                    {rate.name} (${rate.price})
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <div className="input-group">
+                                            <span className="input-prefix">$</span>
+                                            <input
+                                                type="number"
+                                                className="form-input"
+                                                value={formData.anesthesiaFee}
+                                                onChange={(e) => setFormData({ ...formData, anesthesiaFee: parseFloat(e.target.value) || 0 })}
+                                                placeholder="Enter anesthesia fee"
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        <div className="form-actions">
+                            <button type="button" className="btn-cancel" onClick={handleCancelEdit}>
+                                Cancel
+                            </button>
+                            <button type="submit" className="btn-submit">
+                                {editingSurgery ? 'Update Surgery' : 'Schedule Surgery'}
+                            </button>
+                        </div>
+                    </form>
                 </div>
             )}
 
@@ -669,347 +1030,8 @@ const SurgeryScheduler = ({ patients, surgeons, cptCodes, surgeries = [], onSche
             </div>
 
             {/* Schedule Form - Conditionally Rendered */}
-            {isFormOpen && (
-                <div id="surgery-form-section" className="content-card fade-in">
-                    <div className="card-header">
-                        <h3>{editingSurgery ? 'Edit Surgery' : 'Schedule New Surgery'}</h3>
-                        <p className="card-subtitle">
-                            {editingSurgery ? 'Update the details of the scheduled surgery.' : 'Add a new surgery to the operating room schedule.'}
-                        </p>
-                    </div>
+            {/* Form moved to top of file */}
 
-                    <form onSubmit={handleSubmit} className="surgery-form">
-                        <div className="form-row">
-                            <div className="form-group">
-                                <label>Date</label>
-                                <input
-                                    type="date"
-                                    className="form-input"
-                                    required
-                                    value={formData.date}
-                                    onChange={(e) => {
-                                        const newDate = e.target.value;
-                                        let newStartTime = formData.startTime;
-
-                                        // If doctor is already selected, check if they have a block on new date
-                                        if (formData.doctorName && newDate) {
-                                            const block = orSchedule.find(b => b.date === newDate && b.provider_name === formData.doctorName);
-                                            if (block && block.start_time) {
-                                                newStartTime = block.start_time.length === 4
-                                                    ? `${block.start_time.slice(0, 2)}:${block.start_time.slice(2)}`
-                                                    : block.start_time;
-                                            }
-                                        }
-                                        setFormData({ ...formData, date: newDate, startTime: newStartTime });
-                                    }}
-                                />
-                            </div>
-
-                            <div className="form-group">
-                                <label>Select Patient</label>
-                                <select
-                                    className="form-input"
-                                    required
-                                    value={formData.patientId}
-                                    onChange={(e) => setFormData({ ...formData, patientId: e.target.value })}
-                                >
-                                    <option value="">-- Select Patient --</option>
-                                    {patients.map(p => (
-                                        <option key={p.id} value={p.id}>{p.name} ({p.mrn})</option>
-                                    ))}
-                                </select>
-                            </div>
-                        </div>
-
-                        <div className="form-row">
-                            <div className="form-group">
-                                <label>Surgeon Name</label>
-                                <select
-                                    className="form-input"
-                                    required
-                                    value={formData.doctorName}
-                                    onChange={(e) => {
-                                        const newDoctorName = e.target.value;
-                                        let newStartTime = formData.startTime;
-
-                                        // Auto-set start time if block exists for this surgeon on selected date
-                                        if (formData.date && newDoctorName) {
-                                            const block = orSchedule.find(b => b.date === formData.date && b.provider_name === newDoctorName);
-                                            if (block && block.start_time) {
-                                                newStartTime = block.start_time.length === 4
-                                                    ? `${block.start_time.slice(0, 2)}:${block.start_time.slice(2)}`
-                                                    : block.start_time;
-                                            }
-                                        }
-                                        setFormData({ ...formData, doctorName: newDoctorName, startTime: newStartTime });
-                                    }}
-                                >
-                                    <option value="">-- Select Surgeon --</option>
-                                    {availableSurgeons.length > 0 && (
-                                        <optgroup label={`Available on ${formData.date}`}>
-                                            {availableSurgeons.map(s => (
-                                                <option key={s.id} value={s.name}>
-                                                    ✅ {s.name} - {s.specialty}
-                                                </option>
-                                            ))}
-                                        </optgroup>
-                                    )}
-                                    {otherSurgeons.length > 0 && (
-                                        <optgroup label="Other Surgeons">
-                                            {otherSurgeons.map(s => (
-                                                <option key={s.id} value={s.name}>
-                                                    {s.name} - {s.specialty}
-                                                </option>
-                                            ))}
-                                        </optgroup>
-                                    )}
-                                </select>
-                            </div>
-
-                            <div className="form-group">
-                                <label>Start Time</label>
-                                <input
-                                    type="time"
-                                    className="form-input"
-                                    required
-                                    value={formData.startTime}
-                                    onChange={(e) => setFormData({ ...formData, startTime: e.target.value })}
-                                />
-                            </div>
-                        </div>
-
-                        {/* Availability Alert */}
-                        {availabilityStatus && (
-                            <div className={`availability-alert ${availabilityStatus.available ? 'available' : 'unavailable'}`}
-                                style={{
-                                    marginBottom: '1.5rem',
-                                    padding: '0.75rem 1rem',
-                                    borderRadius: '8px',
-                                    fontSize: '0.9rem',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '0.5rem',
-                                    background: availabilityStatus.available ? '#f0fdf4' : '#fef2f2',
-                                    border: `1px solid ${availabilityStatus.available ? '#bbf7d0' : '#fecaca'}`,
-                                    color: availabilityStatus.available ? '#166534' : '#991b1b'
-                                }}>
-                                {availabilityStatus.available ? (
-                                    <>
-                                        <span style={{ fontSize: '1.2rem' }}>✅</span>
-                                        <div>
-                                            <strong>Block Available:</strong> {availabilityStatus.blocks[0].room_name} ({availabilityStatus.blocks[0].start_time.slice(0, 2)}:{availabilityStatus.blocks[0].start_time.slice(2)} - {availabilityStatus.blocks[0].end_time.slice(0, 2)}:{availabilityStatus.blocks[0].end_time.slice(2)})
-                                        </div>
-                                    </>
-                                ) : (
-                                    <>
-                                        <span style={{ fontSize: '1.2rem' }}>⚠️</span>
-                                        <div>
-                                            <strong>No Block Scheduled:</strong> This surgeon does not have a scheduled OR block on this date.
-                                        </div>
-                                    </>
-                                )}
-                            </div>
-                        )}
-
-                        <div className="form-group">
-                            <label>Estimated Duration (Minutes)</label>
-                            <select
-                                className="form-input"
-                                required
-                                value={formData.durationMinutes}
-                                onChange={(e) => {
-                                    const duration = parseInt(e.target.value);
-                                    const fees = calculateCosmeticFees(duration);
-                                    setFormData({
-                                        ...formData,
-                                        durationMinutes: duration,
-                                        cosmeticFacilityFee: fees.facilityFee,
-                                        cosmeticAnesthesiaFee: fees.anesthesiaFee
-                                    });
-                                }}
-                            >
-                                <option value={30}>0.5 hour (30 min)</option>
-                                <option value={60}>1.0 hour (60 min)</option>
-                                <option value={90}>1.5 hours (90 min)</option>
-                                <option value={120}>2.0 hours (120 min)</option>
-                                <option value={150}>2.5 hours (150 min)</option>
-                                <option value={180}>3.0 hours (180 min)</option>
-                                <option value={210}>3.5 hours (210 min)</option>
-                                <option value={240}>4.0 hours (240 min)</option>
-                                <option value={270}>4.5 hours (270 min)</option>
-                                <option value={300}>5.0 hours (300 min)</option>
-                                <option value={330}>5.5 hours (330 min)</option>
-                                <option value={360}>6.0 hours (360 min)</option>
-                                <option value={390}>6.5 hours (390 min)</option>
-                                <option value={420}>7.0 hours (420 min)</option>
-                                <option value={480}>7.5 hours (480 min)</option>
-                                <option value={540}>8.0 hours (540 min)</option>
-                            </select>
-
-                            {!isCosmeticSurgeon && (
-                                <div className="cost-preview">
-                                    Est. OR Cost: <strong>{formatCurrency(estimatedCost)}</strong>
-                                </div>
-                            )}
-
-                            {isCosmeticSurgeon && (
-                                <div style={{ marginTop: '1rem', padding: '1rem', background: '#f0f9ff', borderRadius: '8px', border: '1px solid #bae6fd' }}>
-                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '0.5rem' }}>
-                                        <div>
-                                            <div style={{ fontSize: '0.85rem', color: '#64748b' }}>CSC Facility Fee:</div>
-                                            <div style={{ fontSize: '1.1rem', fontWeight: '600', color: '#0369a1' }}>
-                                                {formatCurrency(formData.cosmeticFacilityFee)}
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <div style={{ fontSize: '0.85rem', color: '#64748b' }}>Quantum Anesthesia:</div>
-                                            <div style={{ fontSize: '1.1rem', fontWeight: '600', color: '#0369a1' }}>
-                                                {formatCurrency(formData.cosmeticAnesthesiaFee)}
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div style={{ borderTop: '1px solid #bae6fd', paddingTop: '0.5rem', marginTop: '0.5rem' }}>
-                                        <div style={{ fontSize: '0.85rem', color: '#64748b' }}>Total Cosmetic Fee:</div>
-                                        <div style={{ fontSize: '1.25rem', fontWeight: '700', color: '#0c4a6e' }}>
-                                            {formatCurrency(formData.cosmeticFacilityFee + formData.cosmeticAnesthesiaFee)}
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-
-                        {!isCosmeticSurgeon && (
-                            <div className="form-group">
-                                <label>Select CPT Codes</label>
-                                <p style={{ fontSize: '0.9rem', color: '#64748b', marginBottom: '1rem' }}>
-                                    Click on procedures to add them to the surgery. You can select from multiple categories.
-                                </p>
-
-                                {/* Show all categories with their CPT codes */}
-                                <div style={{ maxHeight: '400px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '1rem' }}>
-                                    {categories.map(category => {
-                                        const categoryCodes = cptCodes.filter(c => c.category === category);
-                                        return (
-                                            <div key={category} style={{ marginBottom: '1.5rem' }}>
-                                                <h4 style={{
-                                                    fontSize: '0.95rem',
-                                                    fontWeight: '600',
-                                                    color: '#1e293b',
-                                                    marginBottom: '0.75rem',
-                                                    padding: '0.5rem',
-                                                    background: '#f1f5f9',
-                                                    borderRadius: '6px',
-                                                    borderLeft: '4px solid #3b82f6'
-                                                }}>
-                                                    {category}
-                                                </h4>
-                                                <div className="cpt-grid">
-                                                    {categoryCodes.map(cpt => (
-                                                        <div
-                                                            key={cpt.code}
-                                                            className={`cpt-card ${formData.selectedCptCodes.includes(cpt.code) ? 'selected' : ''}`}
-                                                            onClick={() => handleCptToggle(cpt.code)}
-                                                        >
-                                                            <div className="cpt-card-header">
-                                                                <span className="cpt-code-badge">{cpt.code}</span>
-                                                                <span className="cpt-price">{formatCurrency(cpt.reimbursement)}</span>
-                                                            </div>
-                                                            <div className="cpt-description">{cpt.description}</div>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-
-                                {formData.selectedCptCodes.length > 0 && (
-                                    <div style={{ marginTop: '1rem', padding: '1rem', background: '#f0fdf4', borderRadius: '8px', border: '1px solid #bbf7d0' }}>
-                                        <strong>Selected Codes:</strong> {formData.selectedCptCodes.join(', ')}
-                                    </div>
-                                )}
-
-                                {/* Self-Pay Anesthesia Section */}
-                                <div style={{ marginTop: '2rem', paddingTop: '1.5rem', borderTop: '1px solid #e2e8f0' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', marginBottom: '1rem' }}>
-                                        <input
-                                            type="checkbox"
-                                            id="selfPayAnesthesia"
-                                            checked={formData.isSelfPayAnesthesia}
-                                            onChange={(e) => setFormData({ ...formData, isSelfPayAnesthesia: e.target.checked, anesthesiaFee: e.target.checked ? formData.anesthesiaFee : 0 })}
-                                            style={{ width: '1.2rem', height: '1.2rem', marginRight: '0.5rem', cursor: 'pointer' }}
-                                        />
-                                        <label htmlFor="selfPayAnesthesia" style={{ fontSize: '1rem', fontWeight: '600', cursor: 'pointer', color: '#0f172a' }}>
-                                            Include Self-Pay Anesthesia
-                                        </label>
-                                    </div>
-
-                                    {formData.isSelfPayAnesthesia && (
-                                        <div className="fade-in" style={{ background: '#f8fafc', padding: '1.5rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
-                                            <div className="form-group">
-                                                <label>Select Anesthesia Rate</label>
-                                                <select
-                                                    className="form-input"
-                                                    value={formData.selfPayRateName || ''}
-                                                    onChange={(e) => {
-                                                        const rate = selfPayRates.find(r => r.name === e.target.value);
-                                                        setFormData({
-                                                            ...formData,
-                                                            anesthesiaFee: rate ? rate.price : 0,
-                                                            selfPayRateName: rate ? rate.name : ''
-                                                        });
-                                                    }}
-                                                >
-                                                    <option value="">-- Select Procedure --</option>
-                                                    {selfPayRates.map(rate => (
-                                                        <option key={rate.name} value={rate.name}>
-                                                            {rate.name} - {formatCurrency(rate.price)}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </div>
-                                            <div className="form-group" style={{ marginTop: '1rem' }}>
-                                                <label>Anesthesia Fee Amount</label>
-                                                <div style={{ position: 'relative' }}>
-                                                    <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }}>$</span>
-                                                    <input
-                                                        type="number"
-                                                        className="form-input"
-                                                        style={{ paddingLeft: '24px' }}
-                                                        value={formData.anesthesiaFee}
-                                                        onChange={(e) => setFormData({ ...formData, anesthesiaFee: parseFloat(e.target.value) || 0 })}
-                                                    />
-                                                </div>
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-
-                        {isCosmeticSurgeon && (
-                            <div style={{ padding: '1.5rem', background: '#fef3c7', borderRadius: '8px', border: '2px solid #fbbf24', marginTop: '1rem' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                                    <span style={{ fontSize: '1.5rem' }}>✨</span>
-                                    <strong style={{ color: '#92400e' }}>Cosmetic Surgery</strong>
-                                </div>
-                                <p style={{ margin: 0, fontSize: '0.9rem', color: '#78350f' }}>
-                                    Fees are calculated based on procedure duration. No CPT codes required for cosmetic procedures.
-                                </p>
-                            </div>
-                        )}
-
-                        <div className="form-actions" style={{ display: 'flex', gap: '1rem', marginTop: '2rem' }}>
-                            <button type="submit" className="btn-save">
-                                {editingSurgery ? 'Update Surgery' : 'Schedule Operation'}
-                            </button>
-                            <button type="button" className="btn-cancel" onClick={handleCancelEdit}>
-                                Cancel
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            )}
         </div>
     );
 };

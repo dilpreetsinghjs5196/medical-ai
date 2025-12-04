@@ -117,6 +117,50 @@ export const db = {
         if (error) throw error;
     },
 
+    // ==================== PATIENT INSURANCE ====================
+    async getPatientInsurance(patientId) {
+        const { data, error } = await supabase
+            .from('patient_insurance')
+            .select('*')
+            .eq('patient_id', patientId)
+            .order('created_at', { ascending: false });
+
+        if (error) throw error;
+        return data || [];
+    },
+
+    async addPatientInsurance(insurance) {
+        const { data, error } = await supabase
+            .from('patient_insurance')
+            .insert([insurance])
+            .select()
+            .single();
+
+        if (error) throw error;
+        return data;
+    },
+
+    async updatePatientInsurance(id, updates) {
+        const { data, error } = await supabase
+            .from('patient_insurance')
+            .update(updates)
+            .eq('id', id)
+            .select()
+            .single();
+
+        if (error) throw error;
+        return data;
+    },
+
+    async deletePatientInsurance(id) {
+        const { error } = await supabase
+            .from('patient_insurance')
+            .delete()
+            .eq('id', id);
+
+        if (error) throw error;
+    },
+
     // ==================== SURGEONS ====================
     async getSurgeons() {
         const { data, error } = await supabase

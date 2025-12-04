@@ -65,6 +65,8 @@ function App() {
 
       // Check if database is configured
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+      console.log('DEBUG ENV:', import.meta.env);
+      console.log('DEBUG URL:', supabaseUrl);
 
       if (!supabaseUrl || supabaseUrl === 'https://placeholder.supabase.co') {
         // No database configured - use mock data

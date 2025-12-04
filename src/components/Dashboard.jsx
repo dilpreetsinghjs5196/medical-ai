@@ -174,7 +174,7 @@ const Dashboard = ({ surgeries, cptCodes }) => {
                             <span className="hero-icon">📈</span>
                         </div>
                         <div className="hero-content">
-                            <span className="hero-label">Net Profit</span>
+                            <span className="hero-label">{stats.netProfit >= 0 ? 'Net Profit' : 'Net Loss'}</span>
                             <span className="hero-value">{formatCurrency(stats.netProfit)}</span>
                             <span className={`hero-trend ${stats.profitChange >= 0 ? 'positive' : 'negative'}`}>
                                 {stats.profitChange >= 0 ? '↗' : '↘'} {stats.profitChange > 0 ? '+' : ''}{stats.profitChange.toFixed(1)}%
